@@ -179,7 +179,7 @@ def main():
 
     # --- Salida final que lee el DAG: ajustar al formato de tus otros ETL ---
     print("Proceso finalizado correctamente")
-    print(f"{totalFilas} , {TABLA} , {hoy}")
+    print(f"{totalFilas} , {TABLA_ID} , {hoy}")  # send_email.py necesita proyecto.dataset.tabla
 
 
 if __name__ == "__main__":
