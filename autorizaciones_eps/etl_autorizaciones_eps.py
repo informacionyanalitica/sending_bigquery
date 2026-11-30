@@ -300,7 +300,9 @@ def limpiar_coosalud_nuevo(df, col):
         "numeroIdentificacionPaciente": texto(col("NUMERODOCUMENTOAFILIADO")),
         "nombrePaciente": texto(col("NOMBREAFILIADO")),
         "codigoServicioEps": codigo,
-        "cups": codigo.where(codigo.str.fullmatch(r"\d{6}", na=False), None),
+        # CUPS: el codigo si es de 6 digitos. Los paquetes vienen con P adelante y a veces con -N al
+        # final (P839601, P512104-1, P48102 = 048102): se toma el numero y se completa a 6 digitos.
+        "cups": codigo.str.extract(r"^P?(\d{5,6})(?:-\d+)?$", expand=False).str.zfill(6),
         "descripcion": texto(col("DESCRIPCIONSERVICIO")),
         "cantidad": numero(col("CANTIDADSERVICIO")),
         "estadoOrden": texto(estado.str.strip(" /")),
