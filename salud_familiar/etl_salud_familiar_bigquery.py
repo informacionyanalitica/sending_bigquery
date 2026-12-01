@@ -1,6 +1,9 @@
-import sys,os
+import sys, os
 import pandas as pd
-from datetime import datetime,timedelta
+from datetime import datetime
+from dateutil.relativedelta import relativedelta
+from google.cloud import bigquery
+from sqlalchemy import text
 from dotenv import load_dotenv
 
 # Carga el archivo .env
@@ -8,222 +11,271 @@ load_dotenv()
 
 PATH_TOOLS = os.environ.get("PATH_TOOLS")
 path = os.path.abspath(PATH_TOOLS)
-sys.path.insert(1,path)
+sys.path.insert(1, path)
 import func_process
 import load_bigquery as loadbq
 
+# ---------------------------------------------------------------------------
+# PARÁMETROS
+# ---------------------------------------------------------------------------
+# Corre los martes a la 1 pm. La app carga los archivos de la semana anterior
+# el lunes en la mañana (o el martes si es festivo), así que cada corrida reprocesa:
+#   - el mes anterior: para cerrarlo con la última semana que llegó tarde
+#   - el mes actual:   para que vaya avanzando semana a semana
+# Cada mes se borra y se vuelve a insertar, así que no se duplica nada.
+MESES_A_REPROCESAR = 2
 
-fecha_mes = func_process.pd.to_datetime(datetime.now() - timedelta(days=15))
-fecha_capita = func_process.pd.to_datetime(fecha_mes).strftime('%Y-%m-15')
-fecha_i = func_process.pd.to_datetime(fecha_mes).strftime('%Y-%m-01 00:00:00')
-fecha_f = f"{fecha_mes.strftime('%Y-%m')}-{fecha_mes.days_in_month} 23:59:59"
-
-
-#CARGAMOS LA TABLAS TABLAS QUE VAMOS A ORGANIZAR
-sql_capita_poblaciones = f"""
-                            SELECT 
-                                FECHA_CAPITA, 
-                                NOMBRE_IPS, 
-                                POBLACION_TOTAL, 
-                                MENORES_A_18_ANOS, 
-                                MAYORES_DE_18_ANOS, 
-                                MUJERES_MAYORES_IGUAL_18_ANOS 
-                            FROM `ia-bigquery-397516.pacientes.capitas_poblaciones`
-                            WHERE FECHA_CAPITA = '{fecha_capita}';
-                        """
-
-sql_salud_familiar = f"""
-                        SELECT * 
-                        FROM salud_familiar 
-                        WHERE (codigo_prestacion IN ('50120','50130','50140','50380','50382','50150','50190','37702'))
-                            AND fecha_emision_orden BETWEEN '{fecha_i}' AND '{str(fecha_f)}'
-                        ORDER BY fecha_emision_orden ASC;
-                    """
-
-sql_rips_obstetricia = f"""
-                            SELECT * 
-                            FROM `ia-bigquery-397516.rips.rips_auditoria_poblacion_2`
-                            WHERE (codigo_sura IN ('50380','50382','7000075','7000076','7000077','70100','70101')) 
-                                AND (FECHA_CAPITA = '{fecha_capita}') 
-                            ORDER BY hora_fecha ASC;
-                        """
-
-sql_empleados_gestal = f"""
-                            SELECT 
-                                identificacion as identificacion_profesional_remite, 
-                                estado_activo, 
-                                sede as sede_gestal, 
-                                cargo as cargo_gestal
-                            FROM `ia-bigquery-397516.empleados.historicos`
-                        """
-
-# Parametros bigquery
 project_id_product = 'ia-bigquery-397516'
 
-# salud_familiar
-dataset_id_salud_familiar = 'salud_familiar'
-table_name_salud_familiar = 'salud_familiar'
-table_maridb_salud_familiar = 'salud_familiar_poblacion'
-TABLA_BIGQUERY_SALUD_FAMILIAR = f'{project_id_product}.{dataset_id_salud_familiar}.{table_name_salud_familiar}'
+TABLA_BIGQUERY_SALUD_FAMILIAR = f'{project_id_product}.salud_familiar.salud_familiar'
+TABLA_BIGQUERY_RIPS = f'{project_id_product}.rips.rips_auditoria_poblacion_2'
+TABLA_BIGQUERY_EMPLEADOS = f'{project_id_product}.empleados.historicos'
+TABLA_BIGQUERY_PACIENTES = f'{project_id_product}.pacientes.capitas_poblaciones'
+TABLA_MARIADB_SALUD_FAMILIAR = 'salud_familiar_poblacion'
+SCHEMA_MARIADB = 'analitica'
 
-# Rips
-dataset_id_rips = 'rips'
-table_name_rips_auditoria = 'rips_auditoria_poblacion_2'
-TABLA_BIGQUERY_RIPS = f'{project_id_product}.{dataset_id_rips}.{table_name_rips_auditoria}'
+CODIGOS_SALUD_FAMILIAR = ('50120','50122','890266','890366','50130','50132','890383','890283',
+                          '50140','890350','890250','50380','50382','50150','890235','50190',
+                          '890242','890342','37702','50450','50452','890294','890394','50170',
+                          '50172','890280','890380','501701','501721','890281','890381')
 
-# empleados
-dataset_id_empleados = 'empleados'
-table_name_historico = 'historico'
-TABLA_BIGQUERY_EMPLEADOS = f'{project_id_product}.{dataset_id_empleados}.{table_name_historico}'
+CODIGOS_OBSTETRICIA = ('50380','50382','7000075','7000076','7000077','70100','70101')
 
-# Capita poblaciones
-dataset_id_pacientes = 'pacientes'
-table_name_capita_poblaciones = 'capitas_poblaciones'
-TABLA_BIGQUERY_PACIENTES = f'{project_id_product}.{dataset_id_pacientes}.{table_name_capita_poblaciones}'
+NOMBRE_PRESTACION = {
+    'Consultas MI': ('50120','50122','890266','890366'),
+    'Consultas Pediatria': ('50130','50132','890383','890283'),
+    'Consultas Ginecologia': ('50140','890350','890250'),
+    'Consultas Obstetricia': ('50380','50382'),
+    'Consultas Cirugia General': ('50150','890235'),
+    'Consultas Dermatologia': ('50190','890242','890342'),
+    'Consultas Psicologia': ('37702',),
+    'Consultas Urologia': ('50450','50452','890294','890394'),
+    'Consultas Ortopedia': ('50170','50172','890280','890380'),
+    'Consultas Ortopedia infantil': ('501701','501721','890281','890381'),
+}
+MAPA_PRESTACION = {cod: nombre for nombre, cods in NOMBRE_PRESTACION.items() for cod in cods}
 
-
-#Creamos funcion para agregar columna con el nombre de la Consulta
-def n_prestacion(codigo_prestacion):
-    if codigo_prestacion == '50120':
-        return 'Consultas MI'
-    elif codigo_prestacion == '50130':
-        return 'Consultas Pediatria'
-    elif codigo_prestacion == '50140':
-        return 'Consultas Ginecologia'
-    elif (codigo_prestacion == '50380') | (codigo_prestacion == '50382'):
-        return 'Consultas Obstetricia'
-    elif codigo_prestacion == '50150':
-        return 'Consultas Cirugia General'
-    elif codigo_prestacion == '50190':
-        return 'Consultas Dermatologia'
-    elif codigo_prestacion == '37702':
-        return 'Consultas Psicologia'
-    
-def p_total(df_capita_poblaciones_m,f_capita, n_ips='COOPSANA IPS'):
-    poblacion_total = df_capita_poblaciones_m[(df_capita_poblaciones_m['FECHA_CAPITA'] == f_capita) & (df_capita_poblaciones_m['NOMBRE_IPS'] == n_ips)].POBLACION_TOTAL.iloc[0]
-    return poblacion_total
+MAPA_SEDES = {'35': 'CENTRO', '1013': 'CALASANZ', '2136': 'NORTE',
+              '115393': 'AVENIDA ORIENTAL', '2715': 'PAC'}
 
 
-# Definir estado de profesional
-def state_emp(id,df_empleados):
-    if ((id == df_empleados[df_empleados['estado_activo'] == '1'].identificacion_profesional_remite).sum()) > 0:
-        return 'ACTIVO'
-    elif ((id == df_empleados[df_empleados['estado_activo'] == '2'].identificacion_profesional_remite).sum()) > 0:
-        return 'INACTIVO'
-    elif ((id == df_empleados[df_empleados['estado_activo'] == '3'].identificacion_profesional_remite).sum()) > 0:
-        return 'INACTIVO'
-    elif ((id == df_empleados[df_empleados['estado_activo'].isnull()].identificacion_profesional_remite).sum()) > 0:
-        return 'INACTIVO'
-    else:
+# ---------------------------------------------------------------------------
+# FECHAS
+# ---------------------------------------------------------------------------
+def meses_a_procesar():
+    hoy = pd.Timestamp(datetime.now()).normalize()
+    return [hoy - relativedelta(months=i) for i in range(MESES_A_REPROCESAR - 1, -1, -1)]
+
+
+def rango_mes(fecha):
+    fecha = pd.Timestamp(fecha)
+    fecha_capita = fecha.strftime('%Y-%m-15')
+    fecha_i = fecha.strftime('%Y-%m-01 00:00:00')
+    fecha_f = f"{fecha.strftime('%Y-%m')}-{fecha.days_in_month} 23:59:59"
+    return fecha_capita, fecha_i, fecha_f
+
+
+# ---------------------------------------------------------------------------
+# CONSULTAS
+# ---------------------------------------------------------------------------
+def sql_capita_poblaciones(fecha_capita):
+    # Si la cápita del mes aún no está cargada (inicio de mes), usa la más reciente anterior
+    return f"""
+        SELECT FECHA_CAPITA, NOMBRE_IPS, POBLACION_TOTAL, MENORES_A_18_ANOS,
+               MAYORES_DE_18_ANOS, MUJERES_MAYORES_IGUAL_18_ANOS
+        FROM `{TABLA_BIGQUERY_PACIENTES}`
+        WHERE FECHA_CAPITA = (
+            SELECT MAX(FECHA_CAPITA) FROM `{TABLA_BIGQUERY_PACIENTES}`
+            WHERE DATE(FECHA_CAPITA) <= '{fecha_capita}'
+        );
+    """
+
+
+def sql_salud_familiar(fecha_i, fecha_f):
+    return f"""
+        SELECT *
+        FROM salud_familiar
+        WHERE codigo_prestacion IN {CODIGOS_SALUD_FAMILIAR}
+          AND fecha_emision_orden BETWEEN '{fecha_i}' AND '{fecha_f}'
+        ORDER BY fecha_emision_orden ASC;
+    """
+
+
+def sql_rips_obstetricia(fecha_capita):
+    return f"""
+        SELECT *
+        FROM `{TABLA_BIGQUERY_RIPS}`
+        WHERE codigo_sura IN {CODIGOS_OBSTETRICIA}
+          AND DATE(FECHA_CAPITA) = '{fecha_capita}'
+        ORDER BY hora_fecha ASC;
+    """
+
+
+SQL_EMPLEADOS_GESTAL = f"""
+    SELECT identificacion AS identificacion_profesional_remite,
+           estado_activo,
+           sede AS sede_gestal,
+           cargo AS cargo_gestal
+    FROM `{TABLA_BIGQUERY_EMPLEADOS}`
+"""
+
+
+# ---------------------------------------------------------------------------
+# TRANSFORMACIONES
+# ---------------------------------------------------------------------------
+def transform_salud_familiar(df, fecha_capita):
+    df.insert(0, 'FECHA_CAPITA', pd.to_datetime(fecha_capita))
+    df.insert(1, 'NOMBRE_IPS', df['ips_atiende'].astype(str).map(MAPA_SEDES))
+    df.insert(4, 'NOMBRE_PRESTACION', df['codigo_prestacion'].astype(str).map(MAPA_PRESTACION))
+    return df
+
+
+def transform_capita(df_capita, fecha_capita):
+    # Fuerza la fecha del mes procesado (por si se usó la cápita de un mes anterior)
+    df_capita['FECHA_CAPITA'] = pd.to_datetime(fecha_capita)
+    return df_capita
+
+
+def transform_rips_auditoria(df_rips, fecha_capita):
+    columnas = ['FECHA_CAPITA', 'NOMBRE_IPS', 'poblacion_maternas']
+    if df_rips is None or df_rips.empty:
+        return pd.DataFrame([[pd.to_datetime(fecha_capita), 'COOPSANA IPS', 0]], columns=columnas)
+
+    unicos = df_rips.drop_duplicates(subset=['identificacion_pac', 'fecha_capita'])
+    df_maternas = (unicos.groupby('nombre_ips')
+                   .agg(poblacion_maternas=('identificacion_pac', 'count'))
+                   .reset_index()
+                   .rename(columns={'nombre_ips': 'NOMBRE_IPS'}))
+    total = pd.DataFrame([{'NOMBRE_IPS': 'COOPSANA IPS',
+                           'poblacion_maternas': df_maternas['poblacion_maternas'].sum()}])
+    df_maternas = pd.concat([df_maternas, total], ignore_index=True)
+    df_maternas['FECHA_CAPITA'] = pd.to_datetime(fecha_capita)
+    return df_maternas[columnas]
+
+
+def estado_empleado(df, df_empleados):
+    ids = df_empleados['identificacion_profesional_remite'].astype(str)
+    estado = df_empleados['estado_activo'].astype(str)
+    activos = set(ids[estado == '1'])
+    conocidos = set(ids)
+    def _estado(i):
+        if i in activos:
+            return 'ACTIVO'
+        if i in conocidos:
+            return 'INACTIVO'
         return 'EXTERNO'
+    return df['identificacion_profesional_remite'].astype(str).apply(_estado)
 
-def validate_load(df_validate_load,df_load,tabla_bigquery,table_mariadb,if_exist='WRITE_APPEND'):
-    try:
-        total_cargue = df_validate_load.totalCargues[0]
-        if  total_cargue == 0:
-            # Cargar mariadb
-            func_process.save_df_server(df_load, table_mariadb, 'analitica')
-            # Cargar bigquery
-            loadbq.load_data_bigquery(df_load,tabla_bigquery,if_exist)
-    except ValueError as err:
-        print(err)
 
-def transform_salud_familiar(df_salud_familiar):
-    try:
-        df_salud_familiar.insert(0, 'FECHA_CAPITA', df_salud_familiar['fecha_emision_orden'].apply(lambda row: '{}{}{:02d}{}{}'.format(row.year, '-', row.month, '-', 15)))
-        df_salud_familiar.insert(1, 'NOMBRE_IPS', func_process.np.nan)
-        df_salud_familiar.loc[df_salud_familiar['ips_atiende'] == '35', 'NOMBRE_IPS'] = 'CENTRO'
-        df_salud_familiar.loc[df_salud_familiar['ips_atiende'] == '1013', 'NOMBRE_IPS'] = 'CALASANZ'
-        df_salud_familiar.loc[df_salud_familiar['ips_atiende'] == '2136', 'NOMBRE_IPS'] = 'NORTE'
-        df_salud_familiar.loc[df_salud_familiar['ips_atiende'] == '115393', 'NOMBRE_IPS'] = 'AVENIDA ORIENTAL'
-        df_salud_familiar.loc[df_salud_familiar['ips_atiende'] == '2715', 'NOMBRE_IPS'] = 'PAC'
-        df_salud_familiar["FECHA_CAPITA"] = func_process.pd.to_datetime(df_salud_familiar["FECHA_CAPITA"])
-        df_salud_familiar.insert(4, 'NOMBRE_PRESTACION', df_salud_familiar['codigo_prestacion'].apply(n_prestacion))
-        return df_salud_familiar
-    except ValueError as err:
-        print(err)
+def merge_poblaciones(df_capita, df_maternas, df_sf, df_empleados):
+    df_capita_m = df_capita.merge(df_maternas, on=['FECHA_CAPITA', 'NOMBRE_IPS'], how='left')
+    df = df_sf.merge(df_capita_m, how='left', on=['FECHA_CAPITA', 'NOMBRE_IPS'])
 
-def trasnform_rips_auditoria(df_rips_auditoria_obstetricia_2):
-    try:
-        df_rips_auditoria_obstetricia_2_unicos = df_rips_auditoria_obstetricia_2.drop_duplicates(subset = ['identificacion_pac', 'fecha_capita'])
-        df_total_maternas = df_rips_auditoria_obstetricia_2_unicos.groupby(['fecha_capita', 'nombre_ips']).agg({'identificacion_pac':'count'}).reset_index().rename(columns={'fecha_capita':'FECHA_CAPITA', 'nombre_ips':'NOMBRE_IPS', 'identificacion_pac':'poblacion_maternas'})
-        df_total_maternas['FECHA_CAPITA'] = func_process.pd.to_datetime(df_total_maternas['FECHA_CAPITA'],errors='coerce').dt.tz_convert(None)
-        poblacion_maternas_coopsana = df_total_maternas.poblacion_maternas.sum()
-        atenciones_coopsana = func_process.pd.Series([fecha_capita,'COOPSANA IPS',poblacion_maternas_coopsana], index=df_total_maternas.columns )
-        df_total_maternas.loc[df_total_maternas.index.max()+1] = atenciones_coopsana
-        df_total_maternas['FECHA_CAPITA'] = func_process.pd.to_datetime(df_total_maternas['FECHA_CAPITA'])
-        return df_total_maternas
-    except ValueError as err:
-        print(err)
+    for col in df.columns:
+        if pd.api.types.is_numeric_dtype(df[col]):
+            df[col] = df[col].fillna(0)
+        elif not pd.api.types.is_datetime64_any_dtype(df[col]):
+            df[col] = df[col].fillna('')
 
-def convert_columns_date(df):
-    # Convertir fechas
-    df.FECHA_CAPITA = pd.to_datetime(df.FECHA_CAPITA, errors='coerce')
-    df.fecha_emision_orden = pd.to_datetime(df.fecha_emision_orden, errors='coerce')
+    coopsana = df_capita_m.loc[df_capita_m['NOMBRE_IPS'] == 'COOPSANA IPS', 'POBLACION_TOTAL']
+    df['POBLACION_TOTAL_COOPSANA'] = coopsana.iloc[0] if not coopsana.empty else 0
+
+    df = df.loc[:, ['FECHA_CAPITA', 'NOMBRE_IPS', 'fecha_emision_orden', 'codigo_prestacion',
+                    'NOMBRE_PRESTACION', 'ips_atiende', 'identificacion_profesional_remite',
+                    'nombre_medico_remite', 'identificacion_paciente', 'nombre_paciente', 'edad',
+                    'sexo', 'telefono', 'codigo_dx', 'descripcion_dx',
+                    'identificacion_medico_familia', 'nombre_medico_familia', 'numero_orden',
+                    'POBLACION_TOTAL', 'MENORES_A_18_ANOS', 'MAYORES_DE_18_ANOS',
+                    'MUJERES_MAYORES_IGUAL_18_ANOS', 'poblacion_maternas',
+                    'POBLACION_TOTAL_COOPSANA']]
+    df['poblacion_maternas'] = df['poblacion_maternas'].astype('int64')
+    df['estado_empleado'] = estado_empleado(df, df_empleados)
     return df
 
-def convert_columns_number(df):
-    # Convertir numeros
-    df.edad = df.edad.str.replace(r'[a-zA-Z]', '', regex=True)
-    df.edad = df.edad.astype(int)
+
+def merge_empleados(df_empleados, df):
+    df_empleados = df_empleados.copy()
+    df_empleados['identificacion_profesional_remite'] = df_empleados['identificacion_profesional_remite'].astype(str)
+    df['identificacion_profesional_remite'] = df['identificacion_profesional_remite'].astype(str)
+    df_empleados = df_empleados.drop_duplicates(subset='identificacion_profesional_remite', keep='last')
+    df = df.merge(df_empleados[['identificacion_profesional_remite', 'sede_gestal', 'cargo_gestal']],
+                  on='identificacion_profesional_remite', how='left')
+    df['sede_gestal'] = df['sede_gestal'].fillna('EXTERNO')
+    df['cargo_gestal'] = df['cargo_gestal'].fillna('EXTERNO')
     return df
 
-def merge_poblaciones_salud_familiar(df_capita_poblaciones,df_total_maternas,df_salud_familiar,df_empleados):
-    try:
-        df_capita_poblaciones['FECHA_CAPITA'] = func_process.pd.to_datetime(df_capita_poblaciones['FECHA_CAPITA'],errors='coerce').dt.tz_convert(None)
-        df_capita_poblaciones_m = df_capita_poblaciones.merge(df_total_maternas, on= ['FECHA_CAPITA', 'NOMBRE_IPS'], how= 'left')
-        df_salud_familiar_poblacion = df_salud_familiar.merge(df_capita_poblaciones_m, how='left', on=['FECHA_CAPITA','NOMBRE_IPS'])
-        df_salud_familiar_poblacion.fillna(' ', inplace= True) 
-        df_salud_familiar_poblacion['POBLACION_TOTAL_COOPSANA'] = df_salud_familiar_poblacion.apply(lambda x: p_total(df_capita_poblaciones_m,x['FECHA_CAPITA']), axis=1)
-        df_salud_familiar_poblacion = df_salud_familiar_poblacion.loc[:, ['FECHA_CAPITA', 'NOMBRE_IPS', 'fecha_emision_orden', 'codigo_prestacion', 'NOMBRE_PRESTACION', 'ips_atiende', 'identificacion_profesional_remite', 'nombre_medico_remite', 'identificacion_paciente', 'nombre_paciente', 'edad', 'sexo', 'telefono', 'codigo_dx', 'descripcion_dx', 'identificacion_medico_familia', 'nombre_medico_familia', 'numero_orden', 'POBLACION_TOTAL', 'MENORES_A_18_ANOS', 'MAYORES_DE_18_ANOS', 'MUJERES_MAYORES_IGUAL_18_ANOS', 'poblacion_maternas', 'POBLACION_TOTAL_COOPSANA']]
-        df_salud_familiar_poblacion.poblacion_maternas = df_salud_familiar_poblacion.poblacion_maternas.astype('int64')
-        df_salud_familiar_poblacion['FECHA_CAPITA'] = df_salud_familiar_poblacion['FECHA_CAPITA'].astype('str')
-        df_salud_familiar_poblacion['fecha_emision_orden'] = df_salud_familiar_poblacion['fecha_emision_orden'].astype('str')
-        df_salud_familiar_poblacion['estado_empleado'] = df_salud_familiar_poblacion.apply(lambda x: state_emp(x['identificacion_profesional_remite'],df_empleados),axis=1)
-        return df_salud_familiar_poblacion
-    except ValueError as err:
-        print(err)
 
-def merge_empleados_salud_familiar(df_empleados,df_salud_familiar_poblacion):
-    try:
-        df_empleados['identificacion_profesional_remite'] = df_empleados['identificacion_profesional_remite'].astype('str')
-        df_salud_familiar_poblacion['identificacion_profesional_remite'] = df_salud_familiar_poblacion['identificacion_profesional_remite'].astype('str')
-        df_salud_familiar_poblacion_gestal = df_salud_familiar_poblacion.merge(df_empleados[['identificacion_profesional_remite', 'sede_gestal', 'cargo_gestal']], on='identificacion_profesional_remite', how='left')
-        df_salud_familiar_poblacion_gestal.loc[df_salud_familiar_poblacion_gestal['sede_gestal'].isnull(), "sede_gestal"] = "EXTERNO"
-        df_salud_familiar_poblacion_gestal.loc[df_salud_familiar_poblacion_gestal['cargo_gestal'].isnull(), "cargo_gestal"] = "EXTERNO"
-        return df_salud_familiar_poblacion_gestal
-    except ValueError as err:
-        print(err)
+def convert_columns(df):
+    df['FECHA_CAPITA'] = pd.to_datetime(df['FECHA_CAPITA'], errors='coerce')
+    df['fecha_emision_orden'] = pd.to_datetime(df['fecha_emision_orden'], errors='coerce')
+    edad = df['edad'].astype(str).str.replace(r'[a-zA-Z]', '', regex=True).str.strip().replace('', '0')
+    df['edad'] = pd.to_numeric(edad, errors='coerce').fillna(0).astype(int)
+    return df
 
-def validate_read(df_validate_load):
-    try:
-        total_cargue = df_validate_load.totalCargues[0]
-        if  total_cargue==0:
-            #Read Data
-            df_capita_poblaciones = loadbq.read_data_bigquery(sql_capita_poblaciones,TABLA_BIGQUERY_PACIENTES)
-            df_salud_familiar = func_process.load_df_server(sql_salud_familiar, 'reportes')
-            df_rips_auditoria_obstetricia_2 = loadbq.read_data_bigquery(sql_rips_obstetricia,TABLA_BIGQUERY_RIPS)
-            df_empleados = loadbq.read_data_bigquery(sql_empleados_gestal,TABLA_BIGQUERY_EMPLEADOS)
-            # Transform
-            df_salud_familiar = transform_salud_familiar(df_salud_familiar)
-            df_total_maternas = trasnform_rips_auditoria(df_rips_auditoria_obstetricia_2)
-            df_salud_familiar_poblacion = merge_poblaciones_salud_familiar(df_capita_poblaciones,df_total_maternas,df_salud_familiar,df_empleados)
-            df_salud_familiar_poblacion_gestal = merge_empleados_salud_familiar(df_empleados,df_salud_familiar_poblacion)
-            df_salud_familiar_poblacion_gestal = convert_columns_date(df_salud_familiar_poblacion_gestal)
-            df_salud_familiar_poblacion_gestal = convert_columns_number(df_salud_familiar_poblacion_gestal)
-            return df_salud_familiar_poblacion_gestal
-    except ValueError as err:
-        print(err)
 
-# VALIDATE LOAD
-validate_loads_logs_salud_familiar =  loadbq.validate_loads_monthly(TABLA_BIGQUERY_SALUD_FAMILIAR)
+# ---------------------------------------------------------------------------
+# BORRADO DEL MES (para recargar sin duplicar)
+# ---------------------------------------------------------------------------
+def borrar_mes_bigquery(fecha_capita):
+    client = bigquery.Client(project=project_id_product)
+    sql = f"DELETE FROM `{TABLA_BIGQUERY_SALUD_FAMILIAR}` WHERE DATE(FECHA_CAPITA) = '{fecha_capita}'"
+    client.query(sql).result()
 
-# Read Data
-df_salud_familiar_poblacion_gestal = validate_read(validate_loads_logs_salud_familiar)
 
-# Load
-validate_load(validate_loads_logs_salud_familiar,
-              df_salud_familiar_poblacion_gestal,
-              TABLA_BIGQUERY_SALUD_FAMILIAR,
-              table_maridb_salud_familiar)
+def recargar_mes_mariadb(df, fecha_capita):
+    """Borra el mes e inserta el df en UNA sola transacción: si el insert falla,
+    el DELETE se revierte y el mes queda como estaba."""
+    engine = func_process.create_engine_db('transaction', SCHEMA_MARIADB)
+    sql = text(f"DELETE FROM {TABLA_MARIADB_SALUD_FAMILIAR} WHERE DATE(FECHA_CAPITA) = :fecha")
+    with engine.begin() as conn:
+        conn.execute(sql, {'fecha': fecha_capita})
+        df.to_sql(TABLA_MARIADB_SALUD_FAMILIAR, con=conn, if_exists='append',
+                  index=False, chunksize=20000)
 
+
+# ---------------------------------------------------------------------------
+# PROCESO POR MES
+# ---------------------------------------------------------------------------
+def procesar_mes(mes, df_empleados):
+    fecha_capita, fecha_i, fecha_f = rango_mes(mes)
+
+    df_sf = func_process.load_df_server(sql_salud_familiar(fecha_i, fecha_f), 'reportes')
+    if df_sf is None:
+        # load_df_server devuelve None cuando la consulta falla
+        raise RuntimeError(f"[{fecha_capita}] Error consultando reportes.salud_familiar")
+    if df_sf.empty:
+        print(f"[{fecha_capita}] Sin datos en salud_familiar, no se toca el mes")
+        return 0
+
+    df_capita = loadbq.read_data_bigquery(sql_capita_poblaciones(fecha_capita), TABLA_BIGQUERY_PACIENTES)
+    df_rips = loadbq.read_data_bigquery(sql_rips_obstetricia(fecha_capita), TABLA_BIGQUERY_RIPS)
+
+    df_sf = transform_salud_familiar(df_sf, fecha_capita)
+    df_capita = transform_capita(df_capita, fecha_capita)
+    df_maternas = transform_rips_auditoria(df_rips, fecha_capita)
+
+    df = merge_poblaciones(df_capita, df_maternas, df_sf, df_empleados)
+    df = merge_empleados(df_empleados, df)
+    df = convert_columns(df)
+
+    # Borrar y volver a cargar el mes
+    recargar_mes_mariadb(df, fecha_capita)
+    borrar_mes_bigquery(fecha_capita)
+    loadbq.load_data_bigquery(df, TABLA_BIGQUERY_SALUD_FAMILIAR, 'WRITE_APPEND')
+
+    print(f"[{fecha_capita}] Recargado: {len(df)} filas")
+    return len(df)
+
+
+def main():
+    df_empleados = loadbq.read_data_bigquery(SQL_EMPLEADOS_GESTAL, TABLA_BIGQUERY_EMPLEADOS)
+    total = 0
+    for mes in meses_a_procesar():
+        total += procesar_mes(mes, df_empleados)
+
+    # Última línea: la lee el DAG (email_notification) -> "total,tabla,fecha"
+    print(f"{total},{TABLA_BIGQUERY_SALUD_FAMILIAR},{datetime.now().strftime('%Y-%m-%d')}")
+
+
+if __name__ == '__main__':
+    main()
