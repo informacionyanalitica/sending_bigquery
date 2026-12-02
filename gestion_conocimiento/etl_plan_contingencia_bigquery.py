@@ -20,6 +20,7 @@ COLUMN_RENAME_MAP = {
     'Mes Monitoreo': 'mesMonitoreo',
     'Año': 'ano',
     'Sede': 'sede',
+    'Rol Profesional': 'rolProfesional',
     'Nombre del profesional': 'nombreProfesional',
     'Cédula': 'cedulaProfesional',
     'Cédula del paciente': 'cedulaPaciente',
@@ -27,6 +28,8 @@ COLUMN_RENAME_MAP = {
     'Tipo de Examen': 'tipoExamen',
     'Condición de Salud': 'condicionSalud',
     'Diagnostico': 'diagnostico',
+    'Analisis y plan': 'analisisYPlan',
+    'Pertinencia': 'pertinencia',
     'Nota': 'nota',
     'Observaciones': 'observaciones',
     'Validación de los datos': 'validacionDatos',
@@ -35,12 +38,12 @@ COLUMN_RENAME_MAP = {
 
 # Columnas requeridas en camelCase
 COLUMNS_REQUIRED = [
-    'fechaRealizoAuditoria', 'fecha', 'mesMonitoreo', 'ano', 'sede', 'nombreProfesional',
+    'fechaRealizoAuditoria', 'fecha', 'mesMonitoreo', 'ano', 'sede', 'rolProfesional', 'nombreProfesional',
     'cedulaProfesional', 'cedulaPaciente', 'examenMonitorear', 'tipoExamen', 'condicionSalud',
-    'diagnostico', 'nota', 'observaciones', 'validacionDatos', 'correo'
+    'diagnostico', 'analisisYPlan', 'pertinencia', 'nota', 'observaciones', 'validacionDatos', 'correo'
 ]
 
-LIST_COLUMN_DROP = ['Analisis y plan', 'Pertinencia', 'Correo']
+LIST_COLUMN_DROP = ['Correo']
 
 # DETALLE DATASET BIGQUERY
 project_id_product = 'ia-bigquery-397516'

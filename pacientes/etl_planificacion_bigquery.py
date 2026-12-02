@@ -163,7 +163,15 @@ poblacion_mujeres_14_49['gestionada'] = poblacion_mujeres_14_49['identificacion_
 poblacion_mujeres_14_49.gestionada.mask(poblacion_mujeres_14_49.gestionada != 1, other= 0, inplace = True)
 
 poblacion_mujeres_14_49['sede_atencion'] = poblacion_mujeres_14_49['sede_atencion'].astype('str')
-poblacion_mujeres_14_49[['edad', 'sw_cronicos', 'sw_rcv', 'sw_hipertension', 'sw_diabetes', 'sw_proteccion_renal', 'sw_dislipidemia', 'sw_enfer_autoinmune', 'sw_enfer_coagulacion', 'sw_asma', 'sw_epoc', 'sw_cancer_cervix', 'sw_cancer_mama', 'sw_vih', 'sw_cpr', 'sw_rce', 'sw_fragil_canguro', 'sw_oxigeno_dependiente', 'sw_sospecha_abuso_sexual', 'sw_tb', 'sw_domiciliaria']] = poblacion_mujeres_14_49[['edad', 'sw_cronicos', 'sw_rcv', 'sw_hipertension', 'sw_diabetes', 'sw_proteccion_renal', 'sw_dislipidemia', 'sw_enfer_autoinmune', 'sw_enfer_coagulacion', 'sw_asma', 'sw_epoc', 'sw_cancer_cervix', 'sw_cancer_mama', 'sw_vih', 'sw_cpr', 'sw_rce', 'sw_fragil_canguro', 'sw_oxigeno_dependiente', 'sw_sospecha_abuso_sexual', 'sw_tb', 'sw_domiciliaria']].astype('int64')
+
+# CORRECCIÓN: Primero rellena valores NA con 0, luego convierte a int64
+columnas_int = ['edad', 'sw_cronicos', 'sw_rcv', 'sw_hipertension', 'sw_diabetes', 'sw_proteccion_renal', 
+                'sw_dislipidemia', 'sw_enfer_autoinmune', 'sw_enfer_coagulacion', 'sw_asma', 'sw_epoc', 
+                'sw_cancer_cervix', 'sw_cancer_mama', 'sw_vih', 'sw_cpr', 'sw_rce', 'sw_fragil_canguro', 
+                'sw_oxigeno_dependiente', 'sw_sospecha_abuso_sexual', 'sw_tb', 'sw_domiciliaria']
+
+poblacion_mujeres_14_49[columnas_int] = poblacion_mujeres_14_49[columnas_int].fillna(0).astype('int64')
+
 poblacion_mujeres_14_49.drop(poblacion_mujeres_14_49.loc[
     (poblacion_mujeres_14_49['edad'] > 18) &
     (poblacion_mujeres_14_49['sw_cronicos'] == 0) &
@@ -190,4 +198,3 @@ validate_load(validate_loads_logs_planificacion_familiar,
               poblacion_mujeres_14_49,
               TABLA_BIGQUERY_PLANIFICACION_FAMILIAR,
               table_maridb_planificacion_familiar)
-

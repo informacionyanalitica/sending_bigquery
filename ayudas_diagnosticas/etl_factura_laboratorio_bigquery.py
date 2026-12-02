@@ -195,6 +195,19 @@ valores = loadbq.read_data_bigquery(SQL_VALORES_LABORATORIO, TABLA_BIGQUERY_VALO
 
 valores.TARIFAS = valores.tarifas.astype(str)
 df_estadistica.Codigo = df_estadistica.Codigo.astype(str)
+
+# Normaliza ambos campos para quitar el .0
+def normalize_codigo(codigo):
+    if isinstance(codigo, float):
+        if codigo.is_integer():
+            return str(int(codigo))
+        else:
+            return str(codigo)
+    return str(codigo).replace('.0', '')
+
+df_estadistica['Codigo'] = df_estadistica['Codigo'].apply(normalize_codigo)
+valores['tarifas'] = valores['tarifas'].apply(normalize_codigo)
+
 bd = df_estadistica.merge(valores, how='left',left_on='Codigo',right_on='tarifas')
 bd.VALORES.fillna(0,inplace=True)
 bd.drop(COLUMNS_DELETE,axis=1, inplace=True)

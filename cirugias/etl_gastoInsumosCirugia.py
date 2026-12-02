@@ -9,7 +9,6 @@ from dotenv import load_dotenv
 from google.cloud import bigquery
 import pandas_gbq
 
-# Carga el archivo .env y configura credenciales (bloque estándar)
 load_dotenv()
 PATH_TOOLS = os.environ.get("PATH_TOOLS")
 path = os.path.abspath(PATH_TOOLS)
@@ -17,7 +16,6 @@ sys.path.insert(1, path)
 import func_process
 import load_bigquery as loadbq
 
-# ---- Función de lectura Google Sheets ----
 def readFile(id, namePage="BD_GASTO"):
     try:
         url = f'https://apps.coopsana.co:7154/googleSheets/read/{id}/{namePage}'
@@ -125,7 +123,7 @@ COLUMNAS_METADATA = [
     'CIRUJANO', 'ANESTESIOLOGO', 'TIPO_ANESTESIA', 'ESTADO_DESCARGUE'
 ]
 
-COLUMNA_A_EXCLUIR = 'URL_PDF'  # no se carga a BigQuery
+COLUMNA_A_EXCLUIR = 'URL_PDF'
 
 def salir_con_error(t_inicio, total_registros=0):
     print("-" * 60)
@@ -165,11 +163,15 @@ for col in df.columns:
 df = df.rename(columns=mapa_camel)
 
 col_fecha_exportacion = mapa_camel['FECHA_EXPORTACION']
+col_fecha = mapa_camel['FECHA']
 
 log(f"Excluyendo columna '{COLUMNA_A_EXCLUIR}' (no se carga)...", "🚫")
 col_a_excluir_camel = mapa_camel.get(COLUMNA_A_EXCLUIR)
 if col_a_excluir_camel and col_a_excluir_camel in df.columns:
     df = df.drop(columns=[col_a_excluir_camel])
+
+log("Convirtiendo columna 'fecha' de texto a fecha real (dayfirst)...", "🛠️")
+df[col_fecha] = pd.to_datetime(df[col_fecha], dayfirst=True, errors='coerce')
 
 log("Filtrando por fecha de exportación...", "📅")
 df[col_fecha_exportacion] = pd.to_datetime(df[col_fecha_exportacion], errors='coerce')
@@ -184,10 +186,10 @@ columnas_insumos_camel = [
     mapa_camel[c] for c in COLUMNAS_TOTALES
     if c not in COLUMNAS_METADATA and c != COLUMNA_A_EXCLUIR
 ]
-log(f"Convirtiendo {len(columnas_insumos_camel)} columnas de insumos a numérico...", "🛠️")
+log(f"Convirtiendo {len(columnas_insumos_camel)} columnas de insumos a numérico (NULL → 0)...", "🛠️")
 for col in columnas_insumos_camel:
     if col in df.columns:
-        df[col] = pd.to_numeric(df[col], errors='coerce')
+        df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0)
 
 log(f"Cargando crudo a BigQuery → {TABLA_BIGQUERY} (replace)...", "☁️")
 t0 = time.time()

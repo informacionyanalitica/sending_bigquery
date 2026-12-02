@@ -115,11 +115,11 @@ def validate_load(df_validate_load,df_load):
 #Funcion que carga cada archivo de la sede y lo junta en uno solo llamado capita
 def load_capita():
     capita_115393 = load_branch(path_capita, "4_800168083_UNICOPOS_115393.TXT")
-    capita_2715 = load_branch(path_capita, "4_800168083_UNICOPOS_2715.TXT")
+   # capita_2715 = load_branch(path_capita, "4_800168083_UNICOPOS_2715.TXT")
     capita_2136 = load_branch(path_capita, "4_800168083_UNICOPOS_2136.TXT")
     capita_1013 = load_branch(path_capita, "4_800168083_UNICOPOS_1013.TXT")
     capita_35 = load_branch(path_capita, "4_800168083_UNICOPOS_35.TXT")    
-    capita = func_process.pd.concat([capita_115393, capita_2715, capita_2136, capita_1013, capita_35], ignore_index=True)
+    capita = func_process.pd.concat([capita_115393, capita_2136, capita_1013, capita_35], ignore_index=True)
     capita.rename(columns={'GENERO':'SEXO'}, inplace= True)
     return capita
 
@@ -174,11 +174,11 @@ def age_years(born_date):
 
 def load_capita_previous():
     capita_115393 = load_branch(path_capita_previous, "4_800168083_UNICOPOS_115393.TXT")
-    capita_2715 = load_branch(path_capita_previous, "4_800168083_UNICOPOS_2715.TXT")
+   # capita_2715 = load_branch(path_capita_previous, "4_800168083_UNICOPOS_2715.TXT")
     capita_2136 = load_branch(path_capita_previous, "4_800168083_UNICOPOS_2136.TXT")
     capita_1013 = load_branch(path_capita_previous, "4_800168083_UNICOPOS_1013.TXT")
     capita_35 = load_branch(path_capita_previous, "4_800168083_UNICOPOS_35.TXT")    
-    capita_previous = func_process.pd.concat([capita_115393, capita_2715, capita_2136, capita_1013, capita_35], ignore_index=True)
+    capita_previous = func_process.pd.concat([capita_115393, capita_2136, capita_1013, capita_35], ignore_index=True)
     capita_previous['NUEVO'] = 'NO'
     capita_previous = capita_previous[['NUMERO DE IDENTIFICACION','NUEVO']]    
     return capita_previous
@@ -188,7 +188,7 @@ def subtitute_name_branch(capita):
     mapping = {
         'COOPSANA - CENTRO':'CENTRO', 
         'COOPSANA CENTRO ARGENTINA':'AVENIDA ORIENTAL', 
-        'IPS PAC COOPSANA SURAMERICANA':'PAC', 
+       # 'IPS PAC COOPSANA SURAMERICANA':'PAC', 
         'COOPSANA NORTE':'NORTE',
         'COOPSANA CALASANZ':'CALASANZ'
     }
@@ -200,7 +200,7 @@ def codigo_ips(capita):
     mapping = {
         'CENTRO':35, 
         'AVENIDA ORIENTAL':115393, 
-        'PAC':2715, 
+       # 'PAC':2715, 
         'NORTE':2136,
         'CALASANZ':1013
     }

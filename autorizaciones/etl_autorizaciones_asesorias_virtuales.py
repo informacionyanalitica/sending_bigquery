@@ -1,14 +1,14 @@
 import pandas as pd
-import sys,os
-from datetime import datetime,timedelta
+import sys, os
+from datetime import datetime, timedelta
 from dotenv import load_dotenv
 
 # Carga el archivo .env
 load_dotenv()
-
 PATH_TOOLS = os.environ.get("PATH_TOOLS")
 path = os.path.abspath(PATH_TOOLS)
 sys.path.insert(1, path)
+
 import func_process
 import load_bigquery as loadbq
 from convert_columns_dataframe import convertColumnDataFrame
@@ -71,15 +71,29 @@ if df_autorizaciones_asesorias is not None and not df_autorizaciones_asesorias.e
     cols_date = [c for c in LIST_COLUMNS_DATE if c in df_autorizaciones_asesorias.columns]
     cols_int = [c for c in LIST_COLUMNS_INT if c in df_autorizaciones_asesorias.columns]
     cols_float = [c for c in LIST_COLUMNS_FLOAT if c in df_autorizaciones_asesorias.columns]
-
+    
     # Convertir columnas
     df_autorizaciones_asesorias = convert_columns.convert_columns_string(df_autorizaciones_asesorias, cols_string)
     df_autorizaciones_asesorias = convert_columns.convert_columns_integer(df_autorizaciones_asesorias, cols_int)
     df_autorizaciones_asesorias = convert_columns.convert_columns_date(df_autorizaciones_asesorias, cols_date)
     df_autorizaciones_asesorias = convert_columns.convert_columns_float(df_autorizaciones_asesorias, cols_float)
-
+    
     # Guardar datos
     df_validate_loads_logs = loadbq.validate_loads_daily(TABLA_BIGQUERY)
     validate_load(df_validate_loads_logs, df_autorizaciones_asesorias)
 else:
     print(f"⚠ Sin registros para {date_load}")
+
+
+# ===================================================================
+# LÍNEA FINAL PARA EL CORREO: muestra cuántos registros se procesaron ese día
+# ===================================================================
+total_registros = 0
+id_bigquery = TABLA_BIGQUERY
+fecha_cargue = date_load.strftime('%Y-%m-%d')
+
+if df_autorizaciones_asesorias is not None and not df_autorizaciones_asesorias.empty:
+    total_registros = len(df_autorizaciones_asesorias)  # Número real de registros encontrados/procesados
+
+# Esta línea es la que Airflow captura y usa para el email
+print(f"{total_registros},{id_bigquery},{fecha_cargue}")

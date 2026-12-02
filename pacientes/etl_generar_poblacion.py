@@ -40,11 +40,11 @@ def load_branch(path_capita, file):
 #Funcion que carga cada archivo de la sede y lo junta en uno solo llamado capita
 def load_capita():
     capita_115393 = load_branch(path_capita, "4_800168083_UNICOPOS_115393.txt")
-    capita_2715 = load_branch(path_capita, "4_800168083_UNICOPOS_2715.txt")
+   # capita_2715 = load_branch(path_capita, "4_800168083_UNICOPOS_2715.txt")
     capita_2136 = load_branch(path_capita, "4_800168083_UNICOPOS_2136.txt")
     capita_1013 = load_branch(path_capita, "4_800168083_UNICOPOS_1013.txt")
     capita_35 = load_branch(path_capita, "4_800168083_UNICOPOS_35.txt")    
-    capita = func_process.pd.concat([capita_115393, capita_2715, capita_2136, capita_1013, capita_35], ignore_index=True)
+    capita = func_process.pd.concat([capita_115393, capita_2136, capita_1013, capita_35], ignore_index=True)
     capita.rename(columns={'GENERO':'SEXO'}, inplace= True)
     return capita
 
@@ -53,7 +53,7 @@ def subtitute_name_branch(capita):
     mapping = {
         'COOPSANA - CENTRO':'CENTRO', 
         'COOPSANA CENTRO ARGENTINA':'AVENIDA ORIENTAL', 
-        'IPS PAC COOPSANA SURAMERICANA':'PAC', 
+      #  'IPS PAC COOPSANA SURAMERICANA':'PAC', 
         'COOPSANA NORTE':'NORTE',
         'COOPSANA CALASANZ':'CALASANZ'
     }
@@ -270,7 +270,7 @@ def gen_poblacion(ano, tipo, mes_i, mes_f, edad_i, edad_f= 0, sexo=False):
         
         df_capita['NOMBRE IPS'].replace('COOPSANA - CENTRO', 'CENTRO', inplace=True)
         df_capita['NOMBRE IPS'].replace('COOPSANA CENTRO ARGENTINA', 'AVENIDA ORIENTAL', inplace=True)
-        df_capita['NOMBRE IPS'].replace('IPS PAC COOPSANA SURAMERICANA', 'PAC', inplace=True)
+        #df_capita['NOMBRE IPS'].replace('IPS PAC COOPSANA SURAMERICANA', 'PAC', inplace=True)
         df_capita['NOMBRE IPS'].replace('COOPSANA NORTE', 'NORTE', inplace=True)
         df_capita['NOMBRE IPS'].replace('COOPSANA CALASANZ', 'CALASANZ', inplace=True)        
         
@@ -322,3 +322,4 @@ df_poblacion_final = df_may_2.merge(
 # Cargar a bigquery
 validate_loads_logs =  loadbq.validate_loads_monthly(TABLA_BIGQUERY_POBLACIONES_NUEVOS)
 validate_load(validate_loads_logs,df_poblacion_final)
+

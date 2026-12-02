@@ -35,7 +35,7 @@ TABLA_BIGQUERY = f'{project_id_product}.{dataset_id_gestion_conocimiento}.{table
 
 # DETALLE DE GOOGLE SHEET
 ID_SHEET = '10o322VBkc8Lf_v8z7U6wxqsCUihhUPeOaHm_9wDlmW8'
-LIST_NAME_SHEET = ['Dr Edwin','Dr Juan David','Jefe Camila','Dr Efrain']
+LIST_NAME_SHEET = ['Reconsulta y Evitabilidad','Ayudas Dx','Jefe Camila','Dr Efrain']
 
 # Date
 def convert_date(df):

@@ -410,4 +410,5 @@ df_laboratorio_load = convert_column_string(df_laboratorio_load)
 validate_loads_logs =  loadbq.validate_loads_daily(TABLA_BIGQUERY_LABORATORIO_CLINICO)
 
 # Load
-validate_load(validate_loads_logs,df_laboratorio_load,TABLA_BIGQUERY_LABORATORIO_CLINICO,TABLA_MARIADB)
+print(df_laboratorio_load.shape)
+#validate_load(validate_loads_logs,df_laboratorio_load,TABLA_BIGQUERY_LABORATORIO_CLINICO,TABLA_MARIADB)

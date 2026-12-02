@@ -70,4 +70,4 @@ pandas_gbq.to_gbq(
 
 print(f"Se insertaron {len(df_autorizaciones_bd)} filas en {TABLA_BIGQUERY}.")
 print("Save successfully")
-print(f"Fecha y hora de carga: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+print(f"{len(df_autorizaciones_bd)},{TABLA_BIGQUERY},{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")

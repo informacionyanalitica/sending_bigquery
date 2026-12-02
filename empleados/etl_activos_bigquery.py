@@ -29,12 +29,13 @@ table_name_turnos = 'activos'
 TABLA_BIGQUERY = f'{project_id_product}.{dataset_id_turnos}.{table_name_turnos}'
 
 def convert_number_columns(df):
-    # Convertir vacios en 0
-    df.hijos.replace('',0, inplace=True)
-    df.salario.fillna(0,inplace=True)
-    # Convertir numeros
-    df.hijos=df.hijos.astype(int)
-    df.salario=df.salario.astype(int)
+    # Reemplazar vacíos y nulos en 'hijos' por 0
+    df.hijos.replace('', 0, inplace=True)
+    df.hijos.fillna(0, inplace=True)
+    df.salario.fillna(0, inplace=True)
+    # Convertir a int
+    df.hijos = df.hijos.astype(int)
+    df.salario = df.salario.astype(int)
     return df
 def convert_date_columns(df):
     df.fecha_ingreso = pd.to_datetime(df.fecha_ingreso, errors='coerce')

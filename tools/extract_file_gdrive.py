@@ -9,7 +9,7 @@ import sys, os
 
 def getIdsGoogleSheet(path_folder):
     try:
-        response = requests.post('http://localhost:5000/drive',json=path_folder)
+        response = requests.post('http://10.142.0.4:5000/drive',json=path_folder)
         elementsDriveJson= response.json()  
         return pd.DataFrame(elementsDriveJson,columns=['name','id','typeFile'])
     except ValueError as err:
@@ -34,3 +34,6 @@ def readFile(id,namePage="Hoja 1"):
     # df = pd.DataFrame(data['rows']) #.dropna(axis=1)
     # df.columns = data['columns']
     return data
+
+#path_folder = {"path_folder":"Gestión Clínica"} 
+#print(getIdsGoogleSheet(path_folder))

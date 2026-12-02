@@ -26,7 +26,8 @@ os.environ['LC_ALL'] = 'es_ES.UTF-8'
 locale.setlocale(locale.LC_ALL, 'es_ES.UTF-8')
 print(f"Locale configurado: {locale.getlocale()}")
 
-today = datetime.now()
+#today = datetime.now()
+today = pd.to_datetime('2025-01-13')
 end_date = (today.date()+timedelta(days=1))
 start_date = (today.date()-timedelta(days=1))
 fecha_capita =today.strftime('%Y-%m-15')
@@ -150,6 +151,7 @@ def check_email_capita():
     exists_email = None
     try:
         total_registros = validate_load_capita()
+        print(total_registros)
         if total_registros==0:
             list_id_email = get_id_message_detected(name_subject)
             path_download_validated = validate_exist_path(path_download_drive,path_download_dynamic)
@@ -158,4 +160,4 @@ def check_email_capita():
     except Exception as err:
         print(err)
 
-   
+print(check_email_capita())

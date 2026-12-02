@@ -1,5 +1,6 @@
 import sys,os
 import pandas as pd
+import numpy as np
 from datetime import datetime,timedelta
 from dotenv import load_dotenv
 
@@ -120,7 +121,21 @@ row_total_coopsana = pd.Series({'nombre_ips':'COOPSANA IPS',
                           'denominador':rips_cpr_nine_indicador.denominador.sum()
                           })
 rips_cpr_nine_indicador = pd.concat([rips_cpr_nine_indicador,row_total_coopsana.to_frame().T], ignore_index=True)
-rips_cpr_nine_indicador['indicador'] = (rips_cpr_nine_indicador.numerador / rips_cpr_nine_indicador.denominador)
+
+# --- FIX: el concat de arriba convierte numerador/denominador a dtype "object"
+# (porque nombre_ips es texto), así que hay que forzarlos de nuevo a numérico
+# ANTES de dividir. Si no, la división cae en el operador puro de Python
+# y un denominador en 0 lanza ZeroDivisionError en vez de devolver inf/NaN.
+rips_cpr_nine_indicador['numerador'] = pd.to_numeric(rips_cpr_nine_indicador['numerador'], errors='coerce')
+rips_cpr_nine_indicador['denominador'] = pd.to_numeric(rips_cpr_nine_indicador['denominador'], errors='coerce')
+
+rips_cpr_nine_indicador['indicador'] = np.where(
+    rips_cpr_nine_indicador['denominador'] == 0,
+    0,
+    rips_cpr_nine_indicador['numerador'] / rips_cpr_nine_indicador['denominador']
+)
+# --- fin fix
+
 rips_cpr_nine_indicador.insert(0, 'fecha_capita', fecha_capita)
 rips_cpr_nine_indicador.numerador = rips_cpr_nine_indicador.numerador.astype('int64')
 rips_cpr_nine_indicador.denominador = rips_cpr_nine_indicador.denominador.astype('int64')
@@ -141,4 +156,3 @@ validate_loads_logs_indicador_cpr =  loadbq.validate_loads_monthly(TABLA_BIGQUER
 validate_load(validate_loads_logs_resumen_cpr,resumen_cpr,TABLA_BIGQUERY_RESUMEN,table_name_resumen_cpr)
 #-- Indicador
 validate_load(validate_loads_logs_indicador_cpr,rips_cpr_nine_indicador,TABLA_BIGQUERY_INDICADOR,table_name_indicador_cpr)
-

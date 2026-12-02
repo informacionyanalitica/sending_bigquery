@@ -14,12 +14,14 @@ def log_separator():
 
 # Inicio proceso
 overall_start = time.time()
+total_registros = 0  # <-- tracker de registros
+TABLA_BIGQUERY = ""  # se asigna abajo
+
 log_separator()
 log("INICIO ETL SINIESTRALIDAD (FULL REFRESH)")
 log_separator()
 
 try:
-    # Carga variables de entorno
     log("Cargando variables de entorno...")
     load_dotenv()
     PATH_TOOLS = os.environ.get("PATH_TOOLS")
@@ -34,7 +36,6 @@ try:
     import func_process
     log("Módulo func_process importado correctamente.")
 
-    # Configuración BigQuery
     project_id = "ia-bigquery-397516"
     dataset_id = "pacientes"
     table_id = "siniestralidad"
@@ -43,7 +44,6 @@ try:
     log(f"Tabla destino BigQuery: {TABLA_BIGQUERY}")
     log("Modo de carga: WRITE_TRUNCATE (reemplaza contenido completo).")
 
-    # Extraer datos de MariaDB/MySQL
     SQL = "SELECT * FROM analitica.sinestralidadUsuarios"
     log("Iniciando extracción de datos desde MariaDB/MySQL...")
     extract_start = time.time()
@@ -58,7 +58,6 @@ try:
     log(f"Filas obtenidas: {len(df)} | Columnas obtenidas: {len(df.columns)}")
 
     if not df.empty:
-        # Transformación mínima existente
         transform_start = time.time()
         df["fechaActualizacion"] = date.today()
         transform_elapsed = time.time() - transform_start
@@ -67,7 +66,6 @@ try:
         log(f"Transformación finalizada en {transform_elapsed:.2f}s.")
         log(f"Total columnas después de transformación: {len(df.columns)}")
 
-        # Carga BigQuery
         log("Iniciando carga a BigQuery...")
         load_start = time.time()
 
@@ -78,7 +76,7 @@ try:
             df,
             TABLA_BIGQUERY,
             job_config=bigquery.LoadJobConfig(
-                write_disposition="WRITE_TRUNCATE",  # Reemplaza los datos de la tabla
+                write_disposition="WRITE_TRUNCATE",
                 autodetect=True
             )
         )
@@ -87,9 +85,11 @@ try:
         job.result()
 
         load_elapsed = time.time() - load_start
+        total_registros = len(df)  # <-- asignar total real
+
         log(f"Carga finalizada en {load_elapsed:.2f}s.")
         log(f"Tabla {TABLA_BIGQUERY} reemplazada correctamente.")
-        log(f"Total filas cargadas: {len(df)}")
+        log(f"Total filas cargadas: {total_registros}")
     else:
         log("No se encontraron datos para cargar.", level="WARNING")
 
@@ -107,3 +107,8 @@ except Exception as e:
     log(f"PROCESO FINALIZADO CON ERROR en {total_elapsed:.2f}s", level="ERROR")
     log_separator()
     raise
+
+finally:
+    # Línea final para Airflow/XCom — siempre se imprime
+    fecha_cargue = date.today().strftime("%Y-%m-%d")
+    print(f"{total_registros},{TABLA_BIGQUERY},{fecha_cargue}")
