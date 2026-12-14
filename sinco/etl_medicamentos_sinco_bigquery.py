@@ -329,4 +329,4 @@ if __name__ == "__main__":
         log.exception(f"ERROR -> {e!r}")
         sys.exit(1)
     # Ultima linea de la salida (formato estandar de los ETL: filas , tabla , fecha) -> la toma el DAG para el correo
-    print(f"{filas} , {DATASET}.{TABLA} , {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
+    print(f"{filas} , {destino} , {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
