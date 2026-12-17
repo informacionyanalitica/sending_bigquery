@@ -68,8 +68,10 @@ def validate_load(df_validate_load,df_load):
 capita_mes = func_process.pd.read_csv(f'{path}/POBLACION EPS SURA {name_month}.txt',
                                    names= capita_columns,
                                    sep=';',
-                                   dtype= {'identificacion_medico':'str'},
-                                   low_memory=False,                        
+                                   dtype= {'identificacion_medico':'str',
+                                           'telefono':'str',
+                                           'celular':'str'},
+                                   low_memory=False,
                                    encoding='UTF-8'
                                    )
 marca_insulina = func_process.pd.read_excel(f'{path_insulina}/marca_insulina.xlsx',
